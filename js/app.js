@@ -79,6 +79,7 @@
       { group: '計測', id: 'tool.circle', label: '円', icon: 'circleR', title: '円を計測 (中心からドラッグ)', toggle: true });
     var cx = items.findIndex(function (x) { return x.id === 'file.exportCsv'; });
     items.splice(cx + 1, 0, { group: '出力', id: 'file.exportDxf', label: 'DXF出力', icon: 'dxf', title: '計測・取得点を DXF 出力' },
+      { group: '出力', id: 'file.exportDwg', label: 'DWG出力', icon: 'dxf', title: '計測・取得点を DWG (AutoCAD 2013 形式) で出力 (デスクトップ版)' },
       { group: '出力', id: 'file.export', label: 'タイル/TIFF', icon: 'exportT', title: '選択範囲をタイルフォルダ / GeoTIFF に書き出し' });
     var ti = items.findIndex(function (x) { return x.id === 'file.openTiles'; });
     items.splice(ti + 1, 0, { group: '読込', id: 'file.addWebTiles', label: 'Webタイル', icon: 'web', title: 'Web タイル (地理院地図・OSM・任意 URL) を追加' });
@@ -1944,7 +1945,8 @@
   });
 
   /** DXF 出力: 計測 (MEASURE) / 取得点 (POINTS) を平面直角座標 (x = Y 東, y = X 北) で */
-  function exportDxf(which) {
+  /** CAD 出力 (DXF・DWG 共通) のレイヤー: 計測 MEASURE / 取得点 POINTS (平面直角座標) */
+  function cadLayers(which) {
     var layers = [];
     if (which.indexOf('measure') >= 0 && S.measures.length) { var sh = []; S.measures.forEach(function (m) { sh = sh.concat(msShapes(m)); }); layers.push({ name: 'MEASURE', color: '#ea580c', shapes: sh }); }
     if (which.indexOf('points') >= 0 && S.points.length) {
@@ -1952,10 +1954,42 @@
       S.points.forEach(function (p) { ps.push({ type: 'point', p: { e: p.e, n: p.n } }, { type: 'text', p: { e: p.e, n: p.n }, text: p.name, h: 0.5, rot: 0 }); });
       layers.push({ name: 'POINTS', color: '#dc2626', shapes: ps });
     }
+    return layers;
+  }
+  function cadBaseName(layers) { return (PROJ.name || 'mapdetector').replace(/\.mdp$/i, '') + '_' + layers.map(function (l) { return l.name.toLowerCase(); }).join('_'); }
+  function exportDxf(which) {
+    var layers = cadLayers(which);
     if (!layers.length) { toast('出力する要素がありません'); return; }
     var txt = MD.DXFWriter.write(layers, { encoding: N ? 'shift_jis' : 'ascii' });
-    var base = (PROJ.name || 'mapdetector').replace(/\.mdp$/i, '');
-    saveText(base + '_' + layers.map(function (l) { return l.name.toLowerCase(); }).join('_') + '.dxf', txt, N ? 'shift_jis' : 'utf8', [{ name: 'DXF', extensions: ['dxf'] }]);
+    saveText(cadBaseName(layers) + '.dxf', txt, N ? 'shift_jis' : 'utf8', [{ name: 'DXF', extensions: ['dxf'] }]);
+  }
+  /**
+   * DWG 出力 (デスクトップ版): 図形を JSON にして同梱の dwgconv (ACadSharp, MIT) に渡し、DWG (R2013 / AC1027) を直接作る。
+   * 座標は DXF と同じ (x = 平面直角 Y (東), y = X (北))
+   */
+  async function exportDwg(which) {
+    var layers = cadLayers(which);
+    if (!layers.length) { toast('出力する要素がありません'); return; }
+    if (!N || !N.saveDwg) {
+      if (confirm('DWG 出力はデスクトップ版のみ対応です。代わりに DXF で出力しますか?')) exportDxf(which);
+      return;
+    }
+    var xy = function (p) { return [p.e, p.n]; };
+    var json = { version: 'AC1027', font: 'msgothic.ttc', layers: layers.map(function (L) {
+      return { name: L.name, aci: MD.DXFWriter.toAci(L.color) || 7, shapes: L.shapes.map(function (s) {
+        if (s.type === 'polyline') return { type: 'polyline', pts: s.pts.map(xy), closed: !!s.closed };
+        if (s.type === 'circle') return { type: 'circle', c: xy(s.c), r: s.r };
+        if (s.type === 'arc') return { type: 'arc', c: xy(s.c), r: s.r, a0: s.a0, a1: s.a1 };
+        if (s.type === 'point') return { type: 'point', p: xy(s.p) };
+        if (s.type === 'text') return { type: 'text', p: xy(s.p), text: String(s.text || ''), h: s.h || 1, rot: s.rot || 0 };
+        return null;
+      }).filter(Boolean) };
+    }) };
+    try {
+      toast('DWG を作成中…', 20000);
+      var path = await N.saveDwg({ defaultName: cadBaseName(layers) + '.dwg', json: JSON.stringify(json) });
+      if (path) toast('DWG を保存しました: ' + path, 6000); else $('toast').hidden = true;
+    } catch (e) { toast('DWG を作成できません: ' + e.message, 8000); console.error(e); }
   }
 
   // ---------------- 書き出し (選択範囲の表示中レイヤー → タイルフォルダ / GeoTIFF) ----------------
@@ -2252,6 +2286,7 @@
     'tool.pick': function () { setTool('pick'); }, 'tool.pan': function () { setTool(null); },
     'tool.dist': function () { setTool('dist'); }, 'tool.area': function () { setTool('area'); }, 'tool.circle': function () { setTool('circle'); },
     'file.exportDxf': function () { exportDxf(['measure', 'points']); },
+    'file.exportDwg': function () { exportDwg(['measure', 'points']); },
     'tool.snapToggle': function () { S.snapOn = !S.snapOn; $('chkSnap').checked = S.snapOn; emitState(); toast('スナップ ' + (S.snapOn ? 'ON' : 'OFF')); },
     'tool.alignmentFromPoints': routeFromPoints,
     'help.checkUpdate': function () { if (N) N.checkForUpdates(); else toast('自動更新はデスクトップ版 (インストーラ版) で利用できます'); },

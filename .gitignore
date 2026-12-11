@@ -1,2 +1,5 @@
 node_modules/
 dist/
+tools/dwgconv/bin/
+tools/dwgconv/obj/
+build/dwgconv/
