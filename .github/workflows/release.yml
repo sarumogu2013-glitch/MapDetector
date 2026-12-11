@@ -72,6 +72,22 @@ jobs:
       - run: npm test
         if: steps.ver.outputs.release == 'true'
 
+      # DWG 書き出し用の dwgconv (ACadSharp) を Windows 単体 exe (.NET 不要) にしてインストーラへ同梱 (extraResources)
+      - uses: actions/setup-dotnet@v4
+        if: steps.ver.outputs.release == 'true'
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build dwgconv (DWG writer)
+        if: steps.ver.outputs.release == 'true'
+        shell: bash
+        run: |
+          dotnet publish tools/dwgconv/dwgconv.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -o build/dwgconv
+          ls -la build/dwgconv
+          test -f build/dwgconv/dwgconv.exe
+
       - name: Build installer (electron-builder)
         if: steps.ver.outputs.release == 'true'
         run: npx electron-builder --win --publish never

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MapDetector の DWG 書き出し: 図形 JSON → DWG (ACadSharp, MIT)。Windows 用は単体 exe (.NET 不要) にしてインストーラに同梱 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyName>dwgconv</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ACadSharp" Version="3.8.60" />
+  </ItemGroup>
+</Project>

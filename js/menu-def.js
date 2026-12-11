@@ -19,6 +19,7 @@
       { id: 'file.exportSima', label: '取得座標をSIMA出力...' },
       { id: 'file.exportStations', label: '横断線(測点)座標をCSV出力...' },
       { id: 'file.exportDxf', label: '計測・取得点をDXF出力...' },
+      { id: 'file.exportDwg', label: '計測・取得点をDWG出力 (AutoCAD 2013 形式)...' },
       { type: 'separator' },
       { id: 'file.export', label: 'タイル・GeoTIFF を書き出し...' },
       { id: 'file.printPreview', label: '印刷プレビュー...' },

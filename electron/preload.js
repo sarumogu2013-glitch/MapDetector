@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('mdNative', {
 
   // ダイアログなしで書き込み。opts: {path, content, encoding?, bom?} → path。失敗時は reject。
   writeFile: (opts) => ipcRenderer.invoke('file:write', opts),
+  saveDwg: (opts) => ipcRenderer.invoke('dwg:save', opts),
   chooseDirectory: (opts) => ipcRenderer.invoke('dir:choose', opts),
   writeBinary: (base, rel, data) => ipcRenderer.invoke('file:writeBinary', base, rel, data),
 

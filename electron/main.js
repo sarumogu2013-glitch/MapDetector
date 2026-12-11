@@ -6,6 +6,8 @@
 
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell } = require('electron');
 const path = require('path');
+const os = require('os');
+const { execFile } = require('child_process');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
@@ -356,6 +358,18 @@ function isSafeAccel(accel) {
   return /^F([1-9]|1\d|2[0-4])$/.test(accel);
 }
 
+// DWG 変換プログラムの場所: インストール版は resources/dwgconv、開発時は build/dwgconv か tools/dwgconv のビルド (dotnet で実行)
+function findDwgconv() {
+  const exe = process.platform === 'win32' ? 'dwgconv.exe' : 'dwgconv';
+  const cands = [];
+  if (process.resourcesPath) cands.push(path.join(process.resourcesPath, 'dwgconv', exe));
+  cands.push(path.join(ROOT_DIR, 'build', 'dwgconv', exe));
+  for (const c of cands) if (fs.existsSync(c)) return { cmd: c, pre: [] };
+  const dll = path.join(ROOT_DIR, 'tools', 'dwgconv', 'bin', 'out', 'dwgconv.dll');
+  if (fs.existsSync(dll)) return { cmd: 'dotnet', pre: [dll] };
+  return null;
+}
+
 async function toggleGpu(on) {
   settings.gpu = on ? 'on' : 'off'; saveSettingsNow();
   const r = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['今すぐ再起動', '後で'], defaultId: 0, cancelId: 1,
@@ -611,6 +625,31 @@ function registerIpc() {
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.writeFile(target, Buffer.from(data instanceof ArrayBuffer ? new Uint8Array(data) : data));
     return target;
+  });
+
+  // DWG 出力: 同梱の dwgconv (ACadSharp) に図形 JSON を渡して DWG を作る
+  ipcMain.handle('dwg:save', async (e, opts) => {
+    opts = opts || {};
+    const conv = findDwgconv();
+    if (!conv) throw new Error('DWG 変換プログラム (dwgconv) が見つかりません。インストール版を入れ直してください');
+    const dir = settings['lastDir.save'];
+    const r = await dialog.showSaveDialog(senderWindow(e), {
+      title: 'DWG を保存', defaultPath: dir ? path.join(dir, opts.defaultName || 'output.dwg') : (opts.defaultName || 'output.dwg'),
+      filters: [{ name: 'DWG (AutoCAD 2013 形式)', extensions: ['dwg'] }]
+    });
+    if (r.canceled || !r.filePath) return null;
+    settings['lastDir.save'] = path.dirname(r.filePath); saveSettingsSoon();
+    const tmp = path.join(os.tmpdir(), 'mapdetector-dwg-' + process.pid + '-' + Date.now() + '.json');
+    await fsp.writeFile(tmp, String(opts.json || ''), 'utf8');
+    try {
+      await new Promise((resolve, reject) => {
+        execFile(conv.cmd, conv.pre.concat(['json2dwg', tmp, r.filePath]), { timeout: 120000, windowsHide: true }, (err, stdout, stderr) => {
+          if (err) reject(new Error((String(stderr || '').split(/\r?\n/).find((l) => l.startsWith('ERROR')) || err.message).replace(/^ERROR:\s*/, '')));
+          else resolve(stdout);
+        });
+      });
+    } finally { fsp.unlink(tmp).catch(() => {}); }
+    return r.filePath;
   });
 
   ipcMain.handle('file:save', async (e, opts) => {
